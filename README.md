@@ -1,140 +1,221 @@
 # 🌿 AtlasLeaf
 
-> Diagnóstico de doenças em folhas de soja por visão computacional — com **avaliação honesta** de generalização para campo.
+> Soybean leaf disease diagnosis with computer vision, with an **honest evaluation** of how well it generalizes to the field.
 
 [![Python](https://img.shields.io/badge/Python-3.14-blue.svg)](https://python.org)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.9-red.svg)](https://pytorch.org)
 [![ONNX](https://img.shields.io/badge/ONNX-Runtime-green.svg)](https://onnxruntime.ai)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.59-ff4b4b.svg)](https://streamlit.io)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-## 🏆 Destaques
+🇧🇷 [Leia em português](README.pt-BR.md)
 
-- **95,3% de acurácia balanceada em câmera nunca vista no treino** (7 classes, 2.477 imagens de teste), com limiar calibrado que chega a 96,7% de acerto cobrindo 97,9% dos casos.
-- **Diagnóstico de vazamento de domínio:** um modelo com 98,5% na validação falhava em campo. Um *probe* linear provou que ele previa a **fonte da foto** com 99% de acerto e mostrou que o modelo tinha aprendido a câmera, não a doença.
-- **Avaliação honesta como regra:** splits por fonte e por câmera, teste cross-região (EUA → Índia) e early stopping por acurácia balanceada.
-- **Pipeline completo:** treino reprodutível (CUDA/ROCm/Colab), export para ONNX, inferência com TTA e detecção de incerteza, e interface web em Streamlit.
+## 🏆 Highlights
 
-> 📌 **Status:** este repositório é a versão de portfólio do projeto, congelada no modelo `field7` v2.0.
-> A evolução (novos dados de campo e novas classes) continua em um produto privado.
+- **95.3% balanced accuracy on a camera never seen in training** (7 classes, 2,477 test images). With a confidence threshold calibrated on validation only, accuracy on the confident predictions reaches 96.7% while covering 97.9% of the images.
+- **Domain leakage diagnosis:** an earlier model scored 98.5% on validation and failed on external photos. A linear *probe* predicted the **source of the photo** with 99% accuracy, which showed that the model had learned the camera, not the disease.
+- **Honest evaluation as a rule:** splits by source and by camera, a cross-region test (USA to India) and early stopping on balanced accuracy.
+- **Full, traceable pipeline:** reproducible training (CUDA, ROCm or Colab), split hashes and git revision stored with every checkpoint, ONNX export, inference with TTA and uncertainty detection, and a Streamlit web interface.
 
----
-
-## 🎯 Sobre
-
-O **AtlasLeaf** classifica doenças foliares de soja a partir de uma foto, para apoiar decisões na
-lavoura. O modelo atual (**field7**) cobre **7 classes de campo** com uma EfficientNet-V2-S, e — mais
-importante — é avaliado de forma **honesta** quanto a generalizar para imagens de fora do dataset de treino.
-
-### A lição central do projeto
-
-Uma primeira versão atingiu **98,5% na validação** e mesmo assim **falhava em imagens externas**. A
-investigação mostrou o porquê: cada doença vinha majoritariamente de **uma única fonte** (câmera/região),
-então um split aleatório deixava o modelo **decorar a assinatura da fonte** (câmera, compressão, fundo) em
-vez da lesão. Provado com um *probe* linear: dá para prever a **fonte** da foto com **99% de acerto**.
-
-> **Regra do projeto:** avaliar sempre com **split por fonte/câmera** (treinar num domínio, testar em
-> outro). Split aleatório infla a métrica e mente sobre o desempenho real em campo.
+> 📌 **Status:** this repository is the portfolio version of the project, frozen at the `field7` v2.0 model.
+> Further work (new field data and new classes) continues in a private product.
 
 ---
 
-## 🧠 Modelo atual — `field7` (`v2.0`)
+## 🎯 About
 
-**Arquitetura:** EfficientNet-V2-S (ImageNet) · fine-tune completo (`lr=1e-4`, `domain_aug`, Mixup/CutMix, Focal Loss) · 7 saídas nativas · entrada 384×384.
+**AtlasLeaf** classifies soybean leaf diseases from a photo, to support decisions in the field. The
+current model (**field7**) covers **7 field classes** with an EfficientNet-V2-S and, more importantly,
+is evaluated **honestly** on images from outside its training domain.
 
-**7 classes de campo** (as com lastro real de campo no ASDID + reforço de 2ª fonte no Mendeley V2):
+The motivation is personal: soybeans are the main crop in western Bahia, Brazil, where the author's
+family farms, and the long-term goal is a model that works on photos taken there.
 
-| Classe | Nome | Científico |
+### The central lesson of the project
+
+A first version reached **98.5% on validation** and still **failed on external images**. The
+investigation showed why: each disease came mostly from **a single source** (camera or region), so a
+random split let the model **memorize the source signature** (camera, compression, background) instead
+of the lesion. A linear *probe* on the features predicted the **source** of each photo with **99%
+accuracy**.
+
+> **Project rule:** always evaluate with a **split by source or camera** (train on one domain, test on
+> another). A random split inflates the metric and misrepresents real performance in the field.
+
+---
+
+## 🏗️ Architecture
+
+The project is built around two stable contracts: the **dataset** (a `manifest.json` plus immutable
+`splits_*.json` files) and the **model artifact** (`model.pth`, `model.onnx` and `metadata.json`).
+
+```mermaid
+flowchart LR
+    subgraph Data["📂 Data (not versioned)"]
+        RAW["Public datasets<br/>ASDID · Mendeley V2"]
+        BUILD["build_colab_dataset.py<br/>reads EXIF camera, resizes to 768 px"]
+        MAN["manifest.json<br/>+ splits_*.json"]
+        RAW --> BUILD --> MAN
+    end
+
+    subgraph Train["🧠 Training"]
+        TR["train_field7.py<br/>EfficientNet-V2-S full fine-tune<br/>domain_aug · Mixup/CutMix · Focal Loss"]
+        CK["model.pth<br/>config + split SHA-256 + git revision<br/>+ calibrated threshold"]
+        TR --> CK
+    end
+
+    subgraph Release["📦 Artifact"]
+        EX["export_model.py"]
+        ONNX["model.onnx"]
+        META["metadata.json<br/>classes · preprocessing · metrics"]
+        EX --> ONNX
+        EX --> META
+    end
+
+    subgraph Use["🌱 Use"]
+        APP["Streamlit app<br/>TTA + uncertainty"]
+        EVAL["evaluate_field.py<br/>your own labeled photos"]
+    end
+
+    MAN --> TR
+    CK --> EX
+    ONNX --> APP
+    META --> APP
+    ONNX --> EVAL
+```
+
+### Inference
+
+```mermaid
+flowchart LR
+    P["📷 Photo"] --> R["Resize 384×384<br/>ImageNet normalization"]
+    R --> M["EfficientNet-V2-S<br/>(ONNX, or PyTorch for TTA)"]
+    M --> S["Softmax over 7 classes"]
+    S --> T{"Top probability<br/>≥ 0.565?"}
+    T -- yes --> D["Diagnosis + confidence"]
+    T -- no --> U["Low confidence:<br/>suggest human review"]
+```
+
+- **No leaf cropping** (tested and discarded).
+- **Confidence threshold** calibrated on validation only (`0.565`). Below it, the prediction is
+  flagged as *low confidence*.
+- **Test-Time Augmentation (TTA)** when the PyTorch weights are available; the app falls back to
+  plain ONNX inference otherwise. The TTA pipeline also measures prediction entropy and the variance
+  between augmented views to flag uncertain images.
+- The output has **7 native logits** (`masked_output: false`). `output_class_ids` in the metadata maps
+  each position to the historical class ID in the manifest.
+
+---
+
+## 🧠 Current model: `field7` (`v2.0`)
+
+**Recipe:** EfficientNet-V2-S (ImageNet weights) · full fine-tune · `lr=1e-4` with OneCycle ·
+`domain_aug` · Mixup/CutMix · Focal Loss with gamma warm-up · label smoothing 0.1 · 384×384 input ·
+best checkpoint at epoch 27 of 40.
+
+**7 field classes** (the ones with real field data in ASDID, reinforced by a second source, Mendeley V2):
+
+| Class | Name | Scientific name |
 |---|---|---|
-| `healthy` | Folha sadia | — |
-| `asian_rust` | Ferrugem asiática | *Phakopsora pachyrhizi* |
-| `target_spot` | Mancha alvo | *Corynespora cassiicola* |
-| `cercospora_blight` | Crestamento de cercospora | *Cercospora kikuchii* |
-| `downy_mildew` | Míldio | *Peronospora manshurica* |
-| `potassium_deficiency` | Deficiência de potássio | — (nutricional) |
-| `frogeye_leaf_spot` | Mancha olho-de-rã | *Cercospora sojina* |
+| `healthy` | Healthy leaf | n/a |
+| `asian_rust` | Asian soybean rust | *Phakopsora pachyrhizi* |
+| `target_spot` | Target spot | *Corynespora cassiicola* |
+| `cercospora_blight` | Cercospora leaf blight | *Cercospora kikuchii* |
+| `downy_mildew` | Downy mildew | *Peronospora manshurica* |
+| `potassium_deficiency` | Potassium deficiency | n/a (nutritional) |
+| `frogeye_leaf_spot` | Frogeye leaf spot | *Cercospora sojina* |
 
-### Resultados (honestos)
+### 📊 Results
 
-Avaliação por **split de câmera** (treina na câmera Canon do ASDID + Mendeley V2, testa na câmera Motorola do ASDID — nunca vista no treino).
-Acurácia balanceada no teste em **câmera não vista**: **95,3%** (acurácia geral **95,5%**) · limiar calibrado na validação (`0,565`): **96,7%** de acerto cobrindo **97,9%** dos casos.
+**Protocol:** camera holdout. Train and validation use ASDID's Canon photos plus Mendeley V2
+(5,936 + 1,040 images); the test set is ASDID's Motorola photos (2,477 images), never seen in training.
+The numbers below come from [`Back/artifacts/field7/metadata.json`](Back/artifacts/field7/metadata.json).
 
-| Doença | Recall | Precisão | F1 | Imgs teste (Moto) |
+| Metric | Value |
+|---|---:|
+| Balanced accuracy (unseen camera) | **95.3%** |
+| Overall accuracy | 95.5% |
+| Accuracy on confident predictions (threshold `0.565`) | 96.7% |
+| Coverage of confident predictions | 97.9% |
+
+| Disease | Recall | Precision | F1 | Test images |
 |---|---:|---:|---:|---:|
-| Deficiência de potássio | 99,5% | 100,0% | 0,998 | 413 |
-| Mancha alvo | 99,1% | 99,4% | 0,992 | 326 |
-| Crestamento de cercospora | 96,7% | 99,7% | 0,981 | 301 |
-| Ferrugem asiática | 92,0% | 98,8% | 0,953 | 275 |
-| Míldio | 90,1% | 98,3% | 0,940 | 191 |
-| Mancha olho-de-rã | 90,5% | 96,1% | 0,932 | 570 |
-| Folha sadia | 99,5% | 83,0% | 0,905 | 401 |
+| Potassium deficiency | 99.5% | 100.0% | 0.998 | 413 |
+| Target spot | 99.1% | 99.4% | 0.992 | 326 |
+| Cercospora leaf blight | 96.7% | 99.7% | 0.981 | 301 |
+| Asian soybean rust | 92.0% | 98.8% | 0.953 | 275 |
+| Downy mildew | 90.1% | 98.3% | 0.940 | 191 |
+| Frogeye leaf spot | 90.5% | 96.1% | 0.932 | 570 |
+| Healthy leaf | 99.5% | 83.0% | 0.905 | 401 |
 
-> **Recall** = das folhas que realmente têm a doença, quantas o modelo pega. **Precisão** = quando ele
-> aponta a doença, quantas vezes acerta. Métricas do conjunto de teste em câmera não vista (2.477 imagens
-> Motorola). Total de treino + validação: 6.976 imagens (ASDID Canon + Mendeley V2).
+> **Recall** = of the leaves that really have the disease, how many the model catches. **Precision** =
+> when it flags the disease, how often it is right.
 
-> 🌍 **Teste cross-região (EUA → Índia):** segurando o Mendeley V2 inteiro fora do treino (295 fotos de
-> outro país/câmera), a ConvNeXt-Tiny congelada atingiu **84,4%** de acurácia balanceada. Ainda assim,
-> em uma lavoura nova (outra região/cultivar), o número real pode variar — valide com fotos reais da sua
-> lavoura usando `scripts/evaluate_field.py`.
+**Where it fails:** most errors in the confusion matrix are diseased leaves predicted as healthy
+(49 frogeye leaf spot, 19 downy mildew and 10 cercospora images), plus 21 Asian rust images predicted
+as frogeye leaf spot.
 
-**Descoberta da v2.0:** antes o fine-tune completo piorava por usar LR alto (`5e-4`) em fonte única; com
-**LR baixo (`1e-4`) + `domain_aug` + 2ª fonte de campo (Mendeley V2)**, o fine-tune superou o backbone
-congelado em **+20 pp** (de ~74,6% para **95,3%**, e *Cercospora* de 42% para **96,7%** de recall).
-Recorte/segmentação de folha continua descartado.
+> 🌍 **Cross-region test (USA to India):** holding the whole Mendeley V2 out of training (295 photos
+> from another country and camera), a frozen ConvNeXt-Tiny reached **84.4%** balanced accuracy. On a
+> new farm (another region or cultivar) the real number may vary: validate with real photos from your
+> own field using `scripts/evaluate_field.py`.
 
----
-
-## ⚙️ Como funciona
-
-```
-📷 Foto → redimensiona 384×384 → normaliza (ImageNet) → EfficientNet-V2-S → softmax nas 7 classes → diagnóstico + confiança
-```
-
-- **Sem recorte** de folha (testado e descartado).
-- **Limiar de confiança** (calibrado exclusivamente na validação: `0,565`): abaixo disso a predição é
-  marcada como *baixa confiança* e sugere revisão humana. No holdout Moto, atinge **96,7%** de acerto
-  cobrindo **97,9%** dos casos — ótimo para apoio à decisão.
-- A saída tem **7 logits nativos** (`masked_output: false`), com `output_class_ids` na metadata mapeando
-  cada posição ao ID histórico do manifest.
+**v2.0 finding:** full fine-tuning used to do worse because of a high learning rate (`5e-4`) on a
+single source. With a **low learning rate (`1e-4`), `domain_aug` and a second field source**, full
+fine-tuning beat the frozen backbone by **about 20 percentage points** (from about 74.6% to **95.3%**,
+and cercospora recall from 42% to **96.7%**).
 
 ---
 
-## 📦 Instalação
+## 🛠️ Tech stack
+
+| Area | Tools |
+|---|---|
+| Deep learning | PyTorch 2.9, torchvision (EfficientNet-V2-S, ConvNeXt-Tiny) |
+| Inference | ONNX, ONNX Runtime |
+| Evaluation | scikit-learn, pandas, matplotlib, seaborn |
+| Interface | Streamlit |
+| Hardware | Local AMD GPU with ROCm, CUDA, or Google Colab Pro |
+
+---
+
+## 📦 Installation
 
 ```bash
 git clone https://github.com/RafaelMouraG/AtlasLeaf.git
 cd AtlasLeaf
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt    # streamlit>=1.59 (versões antigas quebram no Python 3.14)
+pip install -r requirements.txt    # streamlit>=1.59 (older versions break on Python 3.14)
 ```
 
-> ⚠️ **Os pesos treinados (`model.pth` / `model.onnx`) não são distribuídos.** O repositório traz só o
-> `metadata.json`. Para rodar a interface, treine o modelo com o comando da seção *Treinar* abaixo
-> (os datasets são públicos, veja *Datasets e créditos*).
+> ⚠️ **The trained weights (`model.pth` / `model.onnx`) are not distributed.** The repository only
+> ships `metadata.json`. To run the interface, train the model with the commands below (the datasets
+> are public, see *Datasets and credits*).
 
 ---
 
-## 🚀 Uso
+## 🚀 Usage
 
-### Interface web
+### 1. Build the dataset and the honest splits
 
 ```bash
 cd Back
-../.venv/bin/streamlit run streamlit_app.py
+../.venv/bin/python scripts/build_colab_dataset.py --archive datasets/atlasleaf_unified_resized_768.tar.gz
 ```
-Carrega o modelo `field7` de `Back/artifacts/field7/` (depois de treinado e exportado), mostra as 7 doenças e sinaliza baixa confiança.
 
-### Testar com suas próprias fotos (o número que importa)
+Reads the verified ZIP files in `datasets/raw/`, extracts the original EXIF camera (Canon or Motorola)
+**before** resizing, saves 768 px JPEGs and writes three splits:
 
-Organize `minhas_fotos/{nome_da_doenca}/*.jpg` e rode:
-```bash
-cd Back
-../.venv/bin/python scripts/evaluate_field.py --dir minhas_fotos
-```
-Reporta acurácia, acurácia balanceada, matriz de confusão e a acurácia **só nas predições confiantes**.
+| Split file | Train and validation | Test |
+|---|---|---|
+| `splits_camera.json` | ASDID Canon | ASDID Motorola |
+| `splits_camera_mendeley_train.json` | ASDID Canon + Mendeley V2 | ASDID Motorola |
+| `splits_mendeley_holdout.json` | ASDID (Canon + Motorola) | Mendeley V2 (cross-region) |
 
-### Treinar (reprodutível, GPU CUDA/ROCm ou Google Colab Pro)
+The `--archive` option also packs everything into a `.tar.gz` to train on Google Colab.
+
+### 2. Train and export
 
 ```bash
 cd Back
@@ -142,121 +223,146 @@ cd Back
     --source-split --split-file splits_camera_mendeley_train.json \
     --field7 --domain-aug --amp --epochs 40 --batch-size 16 --accumulation-steps 3 --lr 1e-4 \
     --target-precision 0.999 --ckpt-out artifacts/field7/model.pth
-# exportar o ONNX + metadata a partir do checkpoint:
+# export ONNX + metadata from the checkpoint:
 ../.venv/bin/python scripts/export_model.py --ckpt artifacts/field7/model.pth
 ```
 
-> 💡 Em testes, **sempre** use `--ckpt-out` com um nome próprio para não sobrescrever o modelo bom.
-> No Google Colab Pro, use [colab_train_atlasleaf.ipynb](Back/colab_train_atlasleaf.ipynb).
+> 💡 When experimenting, **always** pass `--ckpt-out` with its own name so you don't overwrite the good
+> model. On Google Colab Pro, use [colab_train_atlasleaf.ipynb](Back/colab_train_atlasleaf.ipynb).
+> On a local AMD GPU, `scripts/run_overnight_rocm.sh` runs a batch of experiments and
+> `scripts/run_cross_region_check.sh` runs the USA to India comparison, each saving logs and
+> checkpoints in `Back/artifacts/runs/` without touching the production model.
 
-Veja [a arquitetura do projeto](Back/docs/architecture.md) para o contrato de datasets/modelos e os comandos canônicos.
+### 3. Web interface
+
+```bash
+cd Back
+../.venv/bin/streamlit run streamlit_app.py
+```
+
+Loads the `field7` model from `Back/artifacts/field7/`, shows the 7 diseases with severity and
+confidence, and flags low-confidence predictions.
+
+### 4. Test with your own photos (the number that matters)
+
+Organize `my_photos/{disease_name}/*.jpg` and run:
+
+```bash
+cd Back
+../.venv/bin/python scripts/evaluate_field.py --dir my_photos
+```
+
+Reports accuracy, balanced accuracy, the confusion matrix and the accuracy **on confident predictions
+only**. `scripts/integrate_dataset.py` adds a new labeled collection to the unified dataset with a
+split by farm.
 
 ---
 
-## 📁 Estrutura do projeto
+## 📁 Project structure
 
 ```
 AtlasLeaf/
-├── README.md · requirements.txt · LICENSE
+├── README.md · README.pt-BR.md · requirements.txt · LICENSE
 └── Back/
-    ├── streamlit_app.py              # Interface web (ponto de entrada)
-    ├── atlasleaf/                    # treino, rótulos, modelo, inferência e artefatos
-    ├── scripts/                      # comandos de treino, export, avaliação e dados
+    ├── streamlit_app.py          # Web interface (entry point)
+    ├── app_streamlit.py          # v1.0 binary interface, kept for history
+    ├── atlasleaf/                # Product code: training, labels, export, inference, evaluation, app
+    ├── scripts/                  # Canonical CLIs: build, train, export, evaluate, integrate, preprocess
     ├── data_pipeline/
-    │   ├── config.py                 # Configuração de treino
-    │   ├── model.py                  # EfficientNet-V2-S, Focal Loss, Mixup/CutMix
-    │   ├── inference.py              # Pipeline de inferência (TTA, incerteza)
-    │   ├── augmentation.py           # Augmentations de campo
-    │   ├── domain_aug.py             # Augmentation de domínio (resolução/JPEG/cor)
-    │   ├── leaf_segmentation.py      # Recorte de folha (disponível, mas descartado)
-    │   ├── source_split.py           # Split por FONTE (avaliação honesta)
-    │   └── camera_split.py           # Split por CÂMERA (proxy campo→campo)
-    │
+    │   ├── config.py             # Training configuration
+    │   ├── model.py              # EfficientNet-V2-S, Focal Loss, Mixup/CutMix
+    │   ├── inference.py          # Inference pipeline (TTA, entropy, uncertainty)
+    │   ├── augmentation.py       # Field augmentations
+    │   ├── domain_aug.py         # Domain augmentation (resolution, JPEG, color)
+    │   ├── leaf_segmentation.py  # Leaf cropping (available, but discarded)
+    │   ├── source_split.py       # Split by SOURCE (honest evaluation)
+    │   └── camera_split.py       # Split by CAMERA (field-to-field proxy)
     ├── docs/
-    │   ├── protocolo_coleta.md       # Como coletar o dataset do oeste baiano
-    │   └── prompt_busca_datasets.md  # Prompt p/ Claude/Gemini acharem datasets complementares
-    │
-    ├── artifacts/                    # metadata versionada; pesos gerados localmente
-    │   └── field7/                   # metadata.json (+ model.pth/.onnx após treinar)
-    └── datasets/ (não versionado)
-        ├── unified/          # ASDID + Kaggle + SoyNet unificados
-        ├── unified_resized/  # Imagens 768px (treino rápido, sem recorte)
-        └── unified_cropped/  # Imagens recortadas (experimento descartado)
+    │   ├── architecture.md       # Dataset and artifact contracts, release cycle
+    │   ├── datasets.md           # Credits, licenses and image counts per source
+    │   ├── protocolo_coleta.md   # How to collect the western Bahia dataset
+    │   └── prompt_busca_datasets.md
+    ├── artifacts/field7/         # metadata.json (+ model.pth/.onnx after training)
+    └── datasets/                 # not versioned
 ```
 
 ---
 
-## 🔬 Metodologia
+## 🔬 Methodology
 
-- **Avaliação honesta:** `source_split.py` (segura uma fonte inteira p/ teste) e `camera_split.py`
-  (treina numa câmera, testa em outra). Nunca split aleatório para medir generalização.
-- **Balanceamento suave:** `WeightedRandomSampler` com peso `1/√(contagem)` — sem empilhar oversampling
-  + pesos de loss (o empilhamento colapsava as classes grandes).
-- **Domain augmentation:** resolução/JPEG/cor aleatórios para apagar a assinatura de fonte nos pixels.
-- **Fine-tune com LR baixo:** com `lr=1e-4`, `domain_aug` e uma 2ª fonte de campo, o fine-tune completo superou
-  o backbone congelado em +20 pp. Com LR alto (`5e-4`) e fonte única, acontecia o contrário.
-- **Early stopping** por **acurácia balanceada** da validação (não pela loss, que engana com pesos).
+- **Honest evaluation:** `source_split.py` holds a whole source out for testing and `camera_split.py`
+  trains on one camera and tests on another. Never a random split to measure generalization.
+- **Traceability:** each checkpoint stores its config, the SHA-256 of the split file, the seed and the
+  git revision, and the threshold is calibrated on validation. The Motorola holdout is never used to
+  choose hyperparameters or the threshold.
+- **Soft balancing:** `WeightedRandomSampler` with weight `1/√(count)`, without stacking oversampling
+  and loss weights (stacking both made the large classes collapse).
+- **Domain augmentation:** random resolution, JPEG and color changes to erase the source signature
+  from the pixels.
+- **Early stopping** on validation **balanced accuracy** (not on the loss, which is misleading with
+  class weights).
 
 ---
 
-## ⚠️ Limitações (honestas)
+## ⚠️ Limitations
 
-- Apenas **7 doenças** têm lastro de campo confiável. As demais (estúdio/fonte única) foram **removidas**
-  do produto — não são confiáveis em campo e poluiriam as predições.
-- **Folha sadia** tem a menor precisão (83%): cerca de 1 em cada 6 folhas apontadas como sadias está doente. É o erro mais caro no campo, porque a doença passa despercebida.
-- O 95,3% é **cross-camera dentro do mesmo dataset** e ainda é otimista para uma lavoura nova (o teste
-  cross-região deu 84,4%). Valide com fotos suas.
-- O dataset base (ASDID) é campo real, mas de **poucas câmeras e provável região única** — daí o plano
-  de coleta abaixo.
+- Only **7 diseases** have reliable field data. The others (studio images or a single source) were
+  **removed**: they are not reliable in the field and would pollute the predictions.
+- **Healthy leaf** has the lowest precision (83%): about 1 in 6 leaves flagged as healthy is actually
+  diseased. This is the most costly error in the field, because the disease goes unnoticed.
+- The 95.3% is **cross-camera within the same dataset** and is still optimistic for a new farm (the
+  cross-region test gave 84.4%). Validate with your own photos.
+- The base dataset (ASDID) is real field data, but from **few cameras and probably a single region**,
+  hence the collection plan below.
 
 ---
 
 ## 🗺️ Roadmap
 
-- [x] Modelo field7 (7 doenças) com avaliação honesta por câmera
-- [x] Interface web + limiar de confiança
-- [x] Ferramentas de avaliação com fotos reais (`scripts/evaluate_field.py`)
-- [x] Protocolo de coleta do oeste baiano (`docs/protocolo_coleta.md`)
-- [x] Integração de dataset novo + split por fazenda (`scripts/integrate_dataset.py`)
-- [ ] **Coletar dataset do oeste baiano** (várias fazendas/telefones) para virar *in-domain* na região
-- [ ] Buscar datasets públicos complementares de campo (`docs/prompt_busca_datasets.md`)
-- [ ] Reforçar cercospora e reavaliar com split por região
-- [ ] Expandir para doenças novas do Cerrado (antracnose, mofo branco, ...)
+- [x] field7 model (7 diseases) with honest per-camera evaluation
+- [x] Web interface + confidence threshold
+- [x] Evaluation tools for real photos (`scripts/evaluate_field.py`)
+- [x] Collection protocol for western Bahia (`docs/protocolo_coleta.md`)
+- [x] New dataset integration + split by farm (`scripts/integrate_dataset.py`)
+- [ ] **Collect a western Bahia dataset** (several farms and phones) to become *in-domain* for the region
+- [ ] Find complementary public field datasets, such as Embrapa's Digipathos
+- [ ] Strengthen cercospora and re-evaluate with a split by region
+- [ ] Expand to new Cerrado diseases (anthracnose, white mold, ...)
 
-### Histórico
+### History
 
-- **v1.0** — binário sadia/doente (SoyNet).
-- **v2.0** — 10 doenças (Kaggle, dataset pequeno).
-- **v3.0/3.1** — unificação de datasets (ASDID + Kaggle + SoyNet) e a descoberta do viés de fonte.
-- **field7 v1** — foco nas 7 classes de campo, avaliação honesta, backbone congelado (~75% cross-camera).
-- **field7 v2.0** *(atual)* — fine-tune com LR baixo + `domain_aug` + Mendeley V2: **95,3%** cross-camera.
+- **v1.0:** binary healthy or diseased (SoyNet).
+- **v2.0:** 10 diseases (Kaggle, small dataset).
+- **v3.0/3.1:** dataset unification (ASDID + Kaggle + SoyNet) and the discovery of the source bias.
+- **field7 v1:** focus on the 7 field classes, honest evaluation, frozen backbone (about 75% cross-camera).
+- **field7 v2.0** *(current)*: low learning rate fine-tune + `domain_aug` + Mendeley V2: **95.3%** cross-camera.
 
 ---
 
-## 📚 Datasets e créditos
+## 📚 Datasets and credits
 
-Crédito, licença e uso de cada fonte em [docs/datasets.md](Back/docs/datasets.md).
+Credit, license and use of each source in [docs/datasets.md](Back/docs/datasets.md).
 
-O modelo publicado **`field7` (`v2.0`) é treinado com ASDID + Mendeley V2** (split por câmera mantendo
-Motorola como holdout exclusivo):
+The published **`field7` (`v2.0`) model is trained on ASDID + Mendeley V2** (camera split, keeping
+Motorola as an exclusive holdout):
 
-- **ASDID** — Bevers, N., Sikora, E. J., & Hardy, N. B. (2022). *Auburn Soybean Disease Image Dataset*.
+- **ASDID**: Bevers, N., Sikora, E. J., & Hardy, N. B. (2022). *Auburn Soybean Disease Image Dataset*.
   Dryad. https://doi.org/10.5061/dryad.41ns1rnj3 · CC0 1.0
-- **Mendeley V2** — Thorwat, M., Magdum, P., Jadhav, S., Sutar, A., & Oswal, R. (2026). *Multi-Class
+- **Mendeley V2**: Thorwat, M., Magdum, P., Jadhav, S., Sutar, A., & Oswal, R. (2026). *Multi-Class
   Soybean Leaf Disease Dataset: Healthy and Diseased Leaf Images for Machine Learning* (V2). Mendeley
   Data. https://data.mendeley.com/datasets/6fhphxg297/2 · **CC BY 4.0**
 
-Outras fontes (**SoyNet**, um dataset **Kaggle**) existem no dataset unificado por herança das versões
-antigas, mas **não são usadas pelo modelo atual** — detalhes e citações no doc.
+Other sources (**SoyNet** and a **Kaggle** dataset) remain in the unified dataset from older versions,
+but **are not used by the current model**; details and citations are in the doc.
 
-> A **licença MIT abaixo cobre o código**, não as imagens. Cada dataset mantém a sua própria licença.
+> The **MIT license covers the code**, not the images. Each dataset keeps its own license.
 
 ---
 
-## 📝 Licença
+## 📝 License
 
-MIT — veja [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
 
-## 👨‍💻 Autor
+## 👨‍💻 Author
 
-**Rafael Moura** — [@RafaelMouraG](https://github.com/RafaelMouraG)
+**Rafael Moura**, [@RafaelMouraG](https://github.com/RafaelMouraG)
